@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>autopush2whatsapp</title>
+<style>
+  :root { --bg:#0f1115; --card:#171a21; --line:#262b36; --txt:#e6e9ef; --dim:#8b93a3;
+          --acc:#25d366; --warn:#f5a623; --err:#ff5d5d; --blue:#4da3ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--txt); }
+  header { display:flex; align-items:center; gap:12px; padding:14px 20px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:17px; margin:0; }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--dim); display:inline-block; }
+  .dot.connected { background:var(--acc); box-shadow:0 0 8px var(--acc); }
+  .dot.qr { background:var(--warn); box-shadow:0 0 8px var(--warn); }
+  .dot.error, .dot.stopped { background:var(--err); }
+  .wrap { max-width:980px; margin:0 auto; padding:20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:18px; }
+  .card h2 { font-size:14px; margin:0 0 12px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  input, select, textarea, button {
+    background:#0d0f14; color:var(--txt); border:1px solid var(--line); border-radius:7px;
+    padding:8px 10px; font-size:13px; font-family:inherit;
+  }
+  input:focus, select:focus, textarea:focus { outline:none; border-color:var(--blue); }
+  textarea { width:100%; min-height:64px; resize:vertical; }
+  button { cursor:pointer; background:var(--acc); color:#06280f; font-weight:600; border:none; padding:8px 14px; }
+  button.ghost { background:transparent; color:var(--dim); border:1px solid var(--line); }
+  button.danger { background:var(--err); color:#2b0000; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--dim); font-weight:600; font-size:11px; text-transform:uppercase; letter-spacing:.05em; }
+  .msg { white-space:pre-wrap; max-width:340px; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:10px; font-size:11px; font-weight:600; }
+  .b-pending { background:#1d2733; color:var(--blue); }
+  .b-sent { background:#0d2b1a; color:var(--acc); }
+  .b-retry { background:#2b2310; color:var(--warn); }
+  .b-failed { background:#2b1010; color:var(--err); }
+  .b-missed { background:#222; color:var(--dim); }
+  .log { font-family:ui-monospace, monospace; font-size:12px; color:var(--dim); max-height:220px; overflow:auto; white-space:pre-wrap; }
+  .hint { color:var(--dim); font-size:12px; }
+  .err-msg { color:var(--err); font-size:12px; margin-top:6px; }
+  .ok-msg { color:var(--acc); font-size:12px; margin-top:6px; }
+  .chips { display:flex; gap:8px; flex-wrap:wrap; }
+  .chip { background:#0d0f14; border:1px solid var(--line); border-radius:7px; padding:6px 10px; font-size:12px; }
+  .chip b { color:var(--acc); }
+  .muted { color:var(--dim); }
+</style>
+</head>
+<body>
+<header>
+  <h1>autopush2whatsapp</h1>
+  <span class="dot" id="dot"></span>
+  <span id="wa-state" class="muted">checking…</span>
+  <button class="ghost" id="btn-reconnect" style="margin-left:auto">Reconnect / show QR</button>
+</header>
+
+<div class="wrap">
+
+  <div class="card">
+    <h2>Recipients <span class="hint">(number or group to send to)</span></h2>
+    <div class="row">
+      <input id="r-label" placeholder="Label, e.g. Kyle" style="width:130px">
+      <select id="r-type">
+        <option value="phone">Phone number</option>
+        <option value="group">Group (search by name)</option>
+        <option value="invite">Group invite link</option>
+      </select>
+      <input id="r-value" placeholder="e.g. 0821234567 or group name or chat.whatsapp.com/xxxx" style="flex:1;min-width:260px">
+      <button id="btn-add-recipient">Add</button>
+    </div>
+    <div class="chips" id="recipients" style="margin-top:12px"></div>
+  </div>
+
+  <div class="card">
+    <h2>Weekly schedule</h2>
+    <div class="row">
+      <select id="e-recipient"></select>
+      <select id="e-day">
+        <option>Mon</option><option>Tue</option><option>Wed</option><option>Thu</option>
+        <option>Fri</option><option>Sat</option><option>Sun</option>
+      </select>
+      <input id="e-time" type="time" value="09:00">
+      <button class="ghost" id="btn-add-entry" style="margin-left:auto">Add message slot</button>
+    </div>
+    <textarea id="e-message" placeholder="Message to send at that day/time…" style="margin-top:10px"></textarea>
+    <div class="err-msg" id="err"></div>
+    <table style="margin-top:14px" id="entries-table">
+      <thead><tr><th>Day</th><th>Time</th><th>Recipient</th><th>Message</th><th>Status</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <div class="hint" style="margin-top:10px">
+      The app must stay running (and WhatsApp Web logged in) for messages to fire. Missed slots (app was off at the time)
+      are marked <b>missed</b> — nothing is sent late. Failed sends retry 3 times, 2 min apart.
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Test send</h2>
+    <div class="row">
+      <select id="t-recipient"></select>
+      <input id="t-message" placeholder="Test message…" style="flex:1">
+      <button class="ghost" id="btn-send-now">Send now</button>
+    </div>
+    <div id="t-result"></div>
+  </div>
+
+  <div class="card">
+    <h2>Log</h2>
+    <div class="log" id="log"></div>
+  </div>
+
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+let STATE = {recipients: [], entries: []};
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+async function refresh() {
+  STATE = await api('/api/state');
+  renderRecipients(); renderEntries(); renderTestSelects(); renderStatus();
+}
+
+async function renderStatus() {
+  const st = await api('/api/status');
+  const dot = $('#dot'), label = $('#wa-state');
+  dot.className = 'dot ' + (st.wa || 'stopped');
+  const map = {connected:'WhatsApp Web connected', qr:'Waiting for QR scan — scan on your phone', error:'Error — click Reconnect', stopped:'Not running'};
+  label.textContent = map[st.wa] || st.wa;
+}
+
+function renderRecipients() {
+  const box = $('#recipients');
+  box.innerHTML = '';
+  for (const r of STATE.recipients) {
+    const el = document.createElement('span');
+    el.className = 'chip';
+    el.innerHTML = `<b>${esc(r.label)}</b> ${esc(r.value)} `;
+    const del = document.createElement('button');
+    del.className = 'danger'; del.style.cssText = 'padding:1px 8px;font-size:11px;margin-left:6px';
+    del.textContent = '✕';
+    del.onclick = async () => { await api('/api/recipients/' + r.id, {method:'DELETE'}); refresh(); };
+    el.appendChild(del);
+    box.appendChild(el);
+  }
+  renderTestSelects();
+}
+
+function renderTestSelects() {
+  const opts = STATE.recipients.map(r => `<option value="${r.id}">${esc(r.label)}</option>`).join('');
+  $('#e-recipient').innerHTML = opts;
+  $('#t-recipient').innerHTML = opts;
+}
+
+function renderEntries() {
+  const tbody = $('#entries-table tbody');
+  tbody.innerHTML = '';
+  const byId = Object.fromEntries(STATE.recipients.map(r => [r.id, r]));
+  for (const e of STATE.entries) {
+    const rec = byId[e.recipient_id] || {label:'(deleted)'};
+    const tr = document.createElement('tr');
+    const st = e.status || 'pending';
+    tr.innerHTML = `
+      <td>${e.day}</td><td>${e.time}</td><td>${esc(rec.label)}</td>
+      <td class="msg">${esc(e.message)}</td>
+      <td><span class="badge b-${st}">${st}${e.last_error ? '<br><span class="muted">'+esc(e.last_error.slice(0,60))+'</span>' : ''}</span></td>
+      <td style="white-space:nowrap">
+        <button class="ghost" data-now="${e.id}">test</button>
+        <button class="danger" data-del="${e.id}">✕</button>
+      </td>`;
+    tbody.appendChild(tr);
+    tr.querySelector('[data-now]').onclick = async () => {
+      const res = await api('/api/send-now', {method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({recipient_id: e.recipient_id, message: e.message})});
+      showResult(res, '#t-result');
+    };
+    tr.querySelector('[data-del]').onclick = async () => {
+      await api('/api/schedule/' + e.id, {method:'DELETE'}); refresh();
+    };
+  }
+}
+
+async function renderLog() {
+  const lines = await api('/api/log');
+  $('#log').textContent = lines.map(l => `[${l.ts}] ${l.kind}: ${JSON.stringify(l).slice(0, 200)}`).join('\n');
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function showResult(res, sel) {
+  const el = $(sel);
+  el.className = res.ok ? 'ok-msg' : 'err-msg';
+  el.textContent = res.ok ? 'Sent: ' + (res.detail||'ok') : 'Failed: ' + (res.detail||'?');
+}
+
+$('#btn-add-recipient').onclick = async () => {
+  $('#err').textContent = '';
+  try {
+    await api('/api/recipients', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({label:$('#r-label').value, type:$('#r-type').value, value:$('#r-value').value})});
+    $('#r-label').value = ''; $('#r-value').value = '';
+    refresh();
+  } catch (e) { $('#err').textContent = e.message; }
+};
+
+$('#btn-add-entry').onclick = async () => {
+  $('#err').textContent = '';
+  try {
+    await api('/api/schedule', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({recipient_id:$('#e-recipient').value, day:$('#e-day').value,
+        time:$('#e-time').value, message:$('#e-message').value})});
+    $('#e-message').value = '';
+    refresh();
+  } catch (e) { $('#err').textContent = e.message; }
+};
+
+$('#btn-send-now').onclick = async () => {
+  const res = await api('/api/send-now', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({recipient_id:$('#t-recipient').value, message:$('#t-message').value})});
+  showResult(res, '#t-result');
+};
+
+$('#btn-reconnect').onclick = async () => {
+  $('#wa-state').textContent = 'reconnecting…';
+  await api('/api/reconnect', {method:'POST'});
+  setTimeout(renderStatus, 5000);
+};
+
+refresh();
+setInterval(refresh, 15000);
+setInterval(renderLog, 5000);
+</script>
+</body>
+</html>
