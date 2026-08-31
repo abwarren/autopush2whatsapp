@@ -81,8 +81,14 @@ def tick():
             if sched > now:
                 continue
             last = e.get("last_attempt")
-            if last and datetime.fromisoformat(last).date() == now.date() and e.get("status") in ("sent", "missed"):
-                continue
+            if last:
+                last_dt = datetime.fromisoformat(last)
+                # resolved today (sent/missed/failed): never re-process
+                if last_dt.date() == now.date() and e.get("status") in ("sent", "missed", "failed"):
+                    continue
+                # retry cooldown: don't hammer failures faster than RETRY_DELAY_S
+                if (now - last_dt) < timedelta(seconds=RETRY_DELAY_S):
+                    continue
             # grace window: don't fire messages that are hours overdue (app was off)
             if (now - sched) > timedelta(minutes=GRACE_MIN) and app_started_at > sched + timedelta(minutes=1):
                 e["status"] = "missed"
@@ -109,9 +115,8 @@ def tick():
             elif attempts < SEND_RETRIES:
                 e["status"] = "retry"
                 e["last_error"] = res["detail"]
-                # keep due so the next tick (after RETRY_DELAY) tries again
+                # keep due; next attempt happens after RETRY_DELAY_S cooldown
                 log_line({"kind": "retry", "entry_id": e["id"], "error": res["detail"][:200]})
-                e["last_attempt"] = (now - timedelta(seconds=RETRY_DELAY_S - 15)).isoformat(timespec="seconds")
             else:
                 e["status"] = "failed"
                 e["last_error"] = res["detail"]
